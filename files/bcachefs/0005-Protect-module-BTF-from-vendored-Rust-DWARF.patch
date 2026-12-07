@@ -1,0 +1,21 @@
+Subject: [PATCH] bcachefs: omit vendored Rust DWARF when it breaks module BTF
+
+Backport the module BTF guard from bcachefs master (e79676cc36d4).
+Keep debug info for the C part of the module.
+
+diff --git a/fs/Makefile.rust.vendor b/fs/Makefile.rust.vendor
+--- a/fs/Makefile.rust.vendor
++++ b/fs/Makefile.rust.vendor
+@@ -26,4 +26,12 @@
+ VENDOR	:= $(src)/vendor/kernel-rust
+ RUST_LIB_SRC := $(shell $(RUSTC) --print sysroot)/lib/rustlib/src/rust/library
++
++# With module BTF and LTO, pahole cannot safely process Rust DWARF.
++# Keep the C debug info so bcachefs.ko still gets BTF.
++ifdef CONFIG_DEBUG_INFO_BTF_MODULES
++ifneq ($(CONFIG_PAHOLE_HAS_LANG_EXCLUDE):$(CONFIG_LTO),y:)
++KBUILD_RUSTFLAGS := $(filter-out -Cdebuginfo=%,$(KBUILD_RUSTFLAGS)) -Cdebuginfo=0
++endif
++endif
+ 
+ # Crate objects include! their generated bindings via env!("OBJTREE") +
