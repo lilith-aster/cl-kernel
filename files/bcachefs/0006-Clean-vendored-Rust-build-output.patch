@@ -1,0 +1,15 @@
+Subject: [PATCH] bcachefs: clean generated vendored Rust files
+
+Remove the generated vrust directory even when clean runs without the
+configuration that enabled the vendored Rust stack.
+
+diff --git a/fs/Makefile b/fs/Makefile
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -80,5 +80,5 @@
+ 		if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi; \
+ 	fi
+-clean-files += bch2_getdents_layout.h
++clean-files += bch2_getdents_layout.h vrust
+ 
+ # Quota is gated by CONFIG_BCACHEFS_QUOTA, which a DKMS build never gets
