@@ -21,6 +21,12 @@ TEST_KCONFIG ?= ./scripts/config \
 	--enable RUST --module BCACHEFS_FS --enable BCACHEFS_QUOTA \
 	--module NVIDIA --module NVIDIA_MODESET --module NVIDIA_DRM --module NVIDIA_UVM --module NVIDIA_PEERMEM
 
+# Match the Fedora COPR build for the integrated kernel.
+TEST_REQUIRED_CONFIG ?= DEBUG_INFO_BTF DEBUG_INFO_BTF_MODULES LTO_CLANG_THIN
+TEST_INTEGRATION_KCONFIG = ./scripts/config --enable BPF_SYSCALL \
+	--disable DEBUG_INFO_NONE --enable DEBUG_INFO_DWARF5 --disable LTO_NONE \
+	$(foreach symbol,$(TEST_REQUIRED_CONFIG),--enable $(symbol))
+
 TEST_MODULES ?= aufs bcachefs gpu_unlock nvidia nvidia-drm nvidia-modeset nvidia-peermem nvidia-uvm valkyrie-lcd zfs
 
 ROOT		:= $(realpath ..)
@@ -101,7 +107,13 @@ kernel: base xanmod bcachefs zfs nvidia gpu-unlock
 	git -C _$@ clean -Xdf
 	$(MAKE_IN) defconfig
 	$(CD_AND) $(TEST_KCONFIG)
+	$(CD_AND) $(TEST_INTEGRATION_KCONFIG)
 	$(MAKE_IN) olddefconfig
+	$(CD_AND) for symbol in $(TEST_REQUIRED_CONFIG); do \
+		if ! grep -Fx "CONFIG_$$symbol=y" .config; then \
+			echo "Required test option CONFIG_$$symbol was disabled by Kconfig" >&2; exit 1; \
+		fi; \
+	done
 	$(MAKE_IN) $(SUBMAKEOPTS)
 	$(CD_AND) for module in $(TEST_MODULES); do \
 		if ! find . -name "$$module.ko" -print -quit | grep -q .; then \
