@@ -4,11 +4,11 @@ Date: Tue, 3 Nov 2026 21:59:25 +0800
 Subject: [PATCH] Add kernel builtin
 
 ---
- kernel/copy-builtin        | 29 +++++++++++++++++++++++++++++
+ kernel/copy-builtin        | 20 ++++++++++++++++++++
  kernel/gpu_unlock/Kbuild   |  3 ++-
  kernel/gpu_unlock/Kconfig  |  5 +++++
  kernel/gpu_unlock/Makefile |  6 ------
- 4 files changed, 36 insertions(+), 7 deletions(-)
+ 4 files changed, 27 insertions(+), 7 deletions(-)
  create mode 100755 kernel/copy-builtin
  create mode 100644 kernel/gpu_unlock/Kconfig
  delete mode 100644 kernel/gpu_unlock/Makefile
@@ -18,7 +18,7 @@ new file mode 100755
 index 0000000..a06347f
 --- /dev/null
 +++ b/kernel/copy-builtin
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,20 @@
 +#!/bin/sh
 +
 +set -ef
@@ -35,20 +35,10 @@ index 0000000..a06347f
 +KERNEL_DIR="$(realpath "$1")"
 +cd "$(dirname "$0")"
 +
-+for F in Module.symvers vmlinux.symvers; do
-+    P="$KERNEL_DIR/$F"
-+    if [ -f "$P" ]; then
-+        SYMVER="$P"
-+    fi
-+done
-+cp "$SYMVER" linux.symvers
-+
 +cp -r ./gpu_unlock "$KERNEL_DIR"/drivers/gpu/drm/nvidia-gpu-unlock && rm -rf "$KERNEL_DIR"/drivers/gpu/drm/nvidia-gpu-unlock/.git
 +
 +sed -i '/source "drivers\/gpu\/drm\/nouveau\/Kconfig"/a source "drivers/gpu/drm/nvidia-gpu-unlock/Kconfig"' "$KERNEL_DIR"/drivers/gpu/drm/Kconfig
 +echo 'obj-$(CONFIG_NVIDIA_GPU_UNLOCK)		  += nvidia-gpu-unlock/' >> "$KERNEL_DIR"/drivers/gpu/drm/Makefile
-+    
-\ No newline at end of file
 diff --git a/kernel/gpu_unlock/Kbuild b/kernel/gpu_unlock/Kbuild
 index c0ce572..eff6c2b 100644
 --- a/kernel/gpu_unlock/Kbuild
