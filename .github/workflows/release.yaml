@@ -27,14 +27,16 @@ jobs:
       - name: Install tools
         run: |
           sudo apt update
-          sudo apt install -y b4 build-essential wget lld lldb clang llvm libncurses-dev bison flex libssl-dev libelf-dev dwarves zstd autoconf automake libtool libtirpc-dev rsync
+          sudo apt install -y b4 bc build-essential wget lld clang libclang-dev llvm libncurses-dev bison flex libssl-dev libelf-dev dwarves zstd autoconf automake libtool libtirpc-dev rsync
+          rustup toolchain install stable --profile minimal --component rust-src
+          rustup default stable
+          cargo install bindgen-cli --locked --version 0.72.1
 
       - name: Run build script
         run: |
           cd build
           make
-          mv cl-kernel.tar.zst ../source.tar.zst
-          mv cl-kernel.patch.zst ../from-upstream.patch.zst
+          mv source.tar.zst from-upstream.patch.zst ..
 
       - name: Create Release and Upload Assets
         uses: softprops/action-gh-release@v2
