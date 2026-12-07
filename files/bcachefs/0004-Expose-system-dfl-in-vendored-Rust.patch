@@ -1,0 +1,19 @@
+Subject: [PATCH] bcachefs: expose system_dfl in the vendored Rust API
+
+The Linux 7.3 integration uses system_dfl() with the kernel Rust crate.
+Expose the same API and queue in the vendored crate used with BTF and LTO.
+
+diff --git a/fs/vendor/kernel-rust/kernel/workqueue.rs b/fs/vendor/kernel-rust/kernel/workqueue.rs
+--- a/fs/vendor/kernel-rust/kernel/workqueue.rs
++++ b/fs/vendor/kernel-rust/kernel/workqueue.rs
+@@ -1064,4 +1064,10 @@
+ }
+ 
++/// Returns the system default unbound work queue (`system_dfl_wq`).
++pub fn system_dfl() -> &'static Queue {
++    // SAFETY: `system_dfl_wq` is a C global, always available on Linux 7.3.
++    unsafe { Queue::from_raw(bindings::system_dfl_wq) }
++}
++
+ /// Returns the system freezable work queue (`system_freezable_wq`).
+ ///

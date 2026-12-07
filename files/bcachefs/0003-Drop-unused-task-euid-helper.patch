@@ -1,0 +1,33 @@
+Subject: [PATCH] bcachefs: drop the unused vendored task_euid helper
+
+Linux 7.3 does not provide task_euid(). Drop the unused helper and its
+Rust wrapper, as in bcachefs master (e79676cc36d4).
+
+diff --git a/fs/vendor/kernel-rust/helpers/task.c b/fs/vendor/kernel-rust/helpers/task.c
+--- a/fs/vendor/kernel-rust/helpers/task.c
++++ b/fs/vendor/kernel-rust/helpers/task.c
+@@ -29,9 +29,4 @@
+ }
+ 
+-__rust_helper kuid_t rust_helper_task_euid(struct task_struct *task)
+-{
+-	return task_euid(task);
+-}
+-
+ #ifndef CONFIG_USER_NS
+ __rust_helper uid_t rust_helper_from_kuid(struct user_namespace *to, kuid_t uid)
+diff --git a/fs/vendor/kernel-rust/kernel/task.rs b/fs/vendor/kernel-rust/kernel/task.rs
+--- a/fs/vendor/kernel-rust/kernel/task.rs
++++ b/fs/vendor/kernel-rust/kernel/task.rs
+@@ -218,11 +218,4 @@
+     }
+ 
+-    /// Returns the effective UID of the given task.
+-    #[inline]
+-    pub fn euid(&self) -> Kuid {
+-        // SAFETY: It's always safe to call `task_euid` on a valid task.
+-        Kuid::from_raw(unsafe { bindings::task_euid(self.as_ptr()) })
+-    }
+-
+     /// Determines whether the given task has pending signals.
+     #[inline]
