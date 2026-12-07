@@ -1,28 +1,97 @@
-#!/bin/sh
-set -ex
-DEPTH=100
-cd "$(dirname "$0")/source"
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
 
-git -C cachy fetch --depth "$DEPTH" origin master
-git -C cachy reset --hard origin/master
+cd "$(dirname "$0")"
 
-TAG="$(LC_ALL=C dnf info nvidia-open | grep 'Available packages' -A 16 | grep Version | cut -d ':' -f 2 | xargs)"
-git -C nvidia fetch --depth "$DEPTH" origin tag "$TAG"
-git -C nvidia reset --hard "$TAG"
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
 
-git -C gpu-unlock fetch --depth "$DEPTH" origin main
-git -C gpu-unlock reset --hard origin/main
+version_le() {
+    [[ $(printf '%s\n' "$1" "$2" | sort -V | head -n 1) == "$1" ]]
+}
 
-TAG="$(curl -fsSL https://api.github.com/repos/openzfs/zfs/releases/latest | jq -r '.tag_name')"
-git -C zfs fetch --depth "$DEPTH" origin tag "$TAG"
-git -C zfs reset --hard "$TAG"
+fetch_ref() {
+    git -C "source/$1" fetch --no-tags --depth=1 origin "$2" >&2 &&
+        git -C "source/$1" rev-parse --verify 'FETCH_HEAD^{commit}'
+}
 
-TAG="v1.39.6"
-git -C bcachefs fetch --depth "$DEPTH" origin tag "$TAG"
-git -C bcachefs reset --hard "$TAG"
+tag_names() {
+    git -C "source/$1" ls-remote --refs --tags origin "$2" |
+        cut -f2 | sed 's|^refs/tags/||'
+}
 
-TAG="$(curl -fsSL https://www.kernel.org/releases.json | jq -r '.releases.[] | select(.moniker == "stable") | .version' | head -n 1)"
-git -C kernel fetch --depth "$DEPTH" origin tag "v$TAG"
-git -C kernel reset --hard "v$TAG"
-git -C xanmod fetch --depth "$DEPTH" origin tag "$TAG-xanmod1"
-git -C xanmod reset --hard "$TAG-xanmod1"
+for submodule in kernel xanmod cachy zfs bcachefs nvidia gpu-unlock; do
+    path="source/$submodule"
+    [[ -e "$path/.git" ]] || fail "Initialize submodules with git submodule update --init."
+    [[ -z $(git -C "$path" status --porcelain) ]] || fail "Uncommitted changes in $path."
+done
+
+releases=$(curl -fsSL --retry 3 https://www.kernel.org/releases.json)
+stable=$(jq -er '[.releases[] | select(.moniker == "stable" and .iseol == false)][0].version' <<<"$releases")
+[[ $stable =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || fail "Invalid kernel.org stable version."
+if [[ $stable =~ ^[0-9]+\.[0-9]+$ ]]; then
+    stable+=.0
+fi
+current=$(make -s -C source/kernel kernelversion)
+
+cachy=$(fetch_ref cachy refs/heads/master)
+gpu_unlock=$(fetch_ref gpu-unlock refs/heads/main)
+zfs_tag=$(curl -fsSL --retry 3 https://api.github.com/repos/openzfs/zfs/releases/latest | jq -er '.tag_name')
+zfs=$(fetch_ref zfs "refs/tags/$zfs_tag")
+zfs_meta=$(git -C source/zfs show "$zfs:META")
+zfs_min=$(awk '/^Linux-Minimum:/ {print $2}' <<<"$zfs_meta")
+zfs_max=$(awk '/^Linux-Maximum:/ {print $2}' <<<"$zfs_meta")
+[[ $zfs_min =~ ^[0-9]+\.[0-9]+$ && $zfs_max =~ ^[0-9]+\.[0-9]+$ ]] ||
+    fail "Missing or invalid Linux version range in OpenZFS $zfs_tag."
+
+kernel_tags=$(tag_names kernel 'v[0-9]*')
+xanmod_tags=$(tag_names xanmod '*-xanmod1')
+candidates=$(sed -nE 's/^([0-9]+\.[0-9]+\.[0-9]+)-xanmod1$/\1/p' <<<"$xanmod_tags" | sort -Vr)
+kernel_version=
+for candidate in $candidates; do
+    series=${candidate%.*}
+    version_le "$candidate" "$stable" || continue
+    version_le "$current" "$candidate" || break
+    version_le "$zfs_min" "$series" && version_le "$series" "$zfs_max" || continue
+    kernel_tag="v${candidate%.0}"
+    grep -Fxq "$kernel_tag" <<<"$kernel_tags" || continue
+
+    patches=$(git -C source/cachy ls-tree -r --name-only "$cachy" -- "$series/misc/")
+    if grep -Eq '/0001-aufs.*\.patch$' <<<"$patches"; then
+        kernel_version=$candidate
+        break
+    fi
+done
+[[ -n $kernel_version ]] || fail "No kernel at or above $current matches XanMod, CachyOS AUFS and OpenZFS $zfs_tag."
+
+bcachefs_tags=$(tag_names bcachefs 'v[0-9]*')
+bcachefs_tag=$(sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' <<<"$bcachefs_tags" | sort -Vr | sed -n '1p')
+[[ -n $bcachefs_tag ]] || fail "No stable bcachefs-tools tag found."
+
+nvidia_tag=${NVIDIA_TAG:-}
+if [[ -z $nvidia_tag ]]; then
+    nvidia_versions=$(dnf -q repoquery --available --latest-limit 1 --qf '%{version}' nvidia-open)
+    nvidia_tag=$(sort -Vr <<<"$nvidia_versions" | sed -n '1p')
+fi
+[[ $nvidia_tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    fail "No nvidia-open version found. Set NVIDIA_TAG to match the NVIDIA userspace package."
+
+kernel=$(fetch_ref kernel "$kernel_tag")
+xanmod=$(fetch_ref xanmod "refs/tags/$kernel_version-xanmod1")
+bcachefs=$(fetch_ref bcachefs "refs/tags/$bcachefs_tag")
+nvidia=$(fetch_ref nvidia "refs/tags/$nvidia_tag")
+
+git -C source/kernel switch --detach "$kernel"
+git -C source/xanmod switch --detach "$xanmod"
+git -C source/cachy switch --detach "$cachy"
+git -C source/gpu-unlock switch --detach "$gpu_unlock"
+git -C source/zfs switch --detach "$zfs"
+git -C source/bcachefs switch --detach "$bcachefs"
+git -C source/nvidia switch --detach "$nvidia"
+
+printf 'Linux %s, XanMod %s-xanmod1, OpenZFS %s, bcachefs %s, NVIDIA %s\n' \
+    "$kernel_version" "$kernel_version" "$zfs_tag" "$bcachefs_tag" "$nvidia_tag"
+git diff --submodule=short -- source/

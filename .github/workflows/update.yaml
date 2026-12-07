@@ -1,0 +1,55 @@
+name: Validate Kernel Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      nvidia_tag:
+        description: NVIDIA driver version matching the target NVIDIA userspace package
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select dependency revisions
+        env:
+          NVIDIA_TAG: ${{ inputs.nvidia_tag }}
+        run: ./autoupdate
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake b4 bc bison build-essential clang dwarves flex \
+            libclang-dev libelf-dev libncurses-dev libssl-dev libtirpc-dev libtool lld llvm rsync
+          rustup toolchain install stable --profile minimal --component rust-src
+          rustup default stable
+          cargo install bindgen-cli --locked --version 0.72.1
+
+      - name: Build kernel and integration modules
+        run: make -C build kernel SUBMAKEOPTS="-j$(nproc)"
+
+      - name: Save verified submodule changes
+        id: changes
+        run: |
+          git diff --submodule=short -- source/ > kernel-update.patch
+          if test -s kernel-update.patch; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "All selected revisions are already pinned."
+          fi
+
+      - name: Upload submodule patch
+        if: steps.changes.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-update
+          path: kernel-update.patch
