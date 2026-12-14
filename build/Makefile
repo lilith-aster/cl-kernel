@@ -76,7 +76,7 @@ zfs: base
 	
 bcachefs:
 	$(FOR_START)
-	$(GIT_APPLY) $(ROOT)/files/bcachefs/000*.patch
+	$(if $(wildcard $(ROOT)/files/bcachefs/000*.patch),$(GIT_APPLY) $(ROOT)/files/bcachefs/000*.patch)
 	$(FOR_END)
 
 xanmod: base
